@@ -67,7 +67,10 @@ function doGet(e) {
     const data = sheet.getDataRange().getValues();
     const items = {};
     for (let i = 1; i < data.length; i++) {
-      if (data[i][0]) items[data[i][0]] = data[i][1];
+      // Якщо ключ трапився двічі (дубль від одночасних записів), беремо ПЕРШИЙ
+      // рядок — саме його оновлює doPost через findRow_. Раніше тут вигравав
+      // останній, і правки тижня після перезавантаження "відкочувались".
+      if (data[i][0] && !(data[i][0] in items)) items[data[i][0]] = data[i][1];
     }
     return jsonOut_({ items: items });
   }
@@ -89,6 +92,20 @@ function doGet(e) {
 // POST-запити: тіло {"action":"set","key":"week:1","value":"..."}
 //          або {"action":"delete","key":"week:1"}
 function doPost(e) {
+  // Трекер шле кілька записів одночасно (наприклад, усі 12 тижнів при старті
+  // нового циклу). Без блокування два запити могли разом не знайти ключ і
+  // обидва додати рядок — так у грудні 2026 з'явився дубль week:4. Лок
+  // робить записи по черзі.
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return handlePost_(e);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handlePost_(e) {
   const sheet = getSheet_();
   const body = JSON.parse(e.postData.contents);
   const action = body.action;
