@@ -740,7 +740,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
       </div>
   </div>
 
-  <div style="text-align:center; font-size:var(--fs-xs); color:var(--text-muted); opacity:0.5; margin-top:var(--sp-6);">версія 64</div>
+  <div style="text-align:center; font-size:var(--fs-xs); color:var(--text-muted); opacity:0.5; margin-top:var(--sp-6);">версія 65</div>
 </div>
 
 <div id="archive-overlay" class="sheet-overlay" role="dialog" aria-modal="true" aria-labelledby="archive-title" style="display:none;">
@@ -1945,7 +1945,9 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     const sign = diff > 0 ? '+' : '-';
     return '<div class="delta ' + (good ? 'delta-good' : 'delta-bad') + '">' + sign + formatFn(Math.abs(diff)) + ' з мин. тижня</div>';
   }
-  function statCard(label, valueHtml, subLabel, onTrack, ahead, hasData, deltaHtmlStr, closedWeek, color){
+  // startText — необов'язковий рядок "старт …" над ціллю (для ваги: користувач
+  // не міг знайти, з якої ваги стартував цикл, окрім як у налаштуваннях).
+  function statCard(label, valueHtml, subLabel, onTrack, ahead, hasData, deltaHtmlStr, closedWeek, color, startText){
     // Вміст обрізався по горизонталі: у двох колонках на телефоні на картку
     // припадає ~130px, а рядки на кшталт "ціль $1,800" і "без змін з мин.
     // тижня" туди не вміщались і вилазили за край. Тепер картка може
@@ -1968,7 +1970,8 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     return '<div class="card stat-card" style="padding: var(--sp-4); border-radius: var(--r-lg);' + bgStyle + '">' +
       '<div style="font-size: var(--fs-sm); color: var(--text-secondary);">' + label + '</div>' + badge +
       '<div class="hero-num" style="font-size: var(--fs-xl); line-height: 1; margin-top: var(--sp-2);">' + valueHtml + '</div>' +
-      '<div style="font-size: var(--fs-sm); color: var(--text-secondary); margin-top: var(--sp-1);">ціль ' + subLabel + '</div>' +
+      (startText ? '<div class="stat-start" style="font-size: var(--fs-sm); color: var(--text-secondary); margin-top: var(--sp-1);">старт ' + startText + '</div>' : '') +
+      '<div style="font-size: var(--fs-sm); color: var(--text-secondary); margin-top: ' + (startText ? '0' : 'var(--sp-1)') + ';">ціль ' + subLabel + '</div>' +
       (deltaHtmlStr || '') + '</div>';
   }
   // --- Helpers для оновлених графіків: % прогресу, підсумок-речення людською
@@ -1988,6 +1991,18 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     if (snap.cur === 0){ el.textContent = ''; return; }
     el.textContent = progressPct_(kind, snap) + '% шляху';
     el.style.color = onTrack ? '#6EE7C0' : '#F0B94D';
+  }
+  // Точні числа під графіком ваги: порожня точка "старт" на графіку не має
+  // підпису (він перекривався з підписом першого тижня), тож саме число
+  // старту користувач ніде, крім налаштувань, не бачив.
+  function weightPathText_(snap){
+    const start = GOALS.weightStart;
+    let t = 'Старт ' + fmt1(start) + ' кг';
+    if (snap.cur > 0){
+      const diff = snap.lastWeight - start;
+      t += ', зараз ' + fmt1(snap.lastWeight) + ' кг (' + (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmt1(Math.abs(diff)) + ')';
+    }
+    return t + ', ціль ' + fmt1(GOALS.weightEnd) + ' кг';
   }
   function chartSummary_(kind, snap){
     if (kind === 'weight'){
@@ -2077,7 +2092,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     const thisWeekDebt = snap.cur > 0 ? state[snap.cur].debtAmt : null;
     const thisWeekCap = snap.cur > 0 ? state[snap.cur].capitalAmt : null;
     document.getElementById('stat-cards').innerHTML =
-      statCard('Вага', fmt1(snap.lastWeight) + ' кг', GOALS.weightEnd + ' кг', snap.weightOnTrack, snap.weightAhead, hasData, prevWeight !== null && snap.cur > 1 ? deltaHtml(snap.lastWeight, prevWeight, true, v => fmt1(v) + ' кг') : '', GOALS.weightClosedWeek, C_WEIGHT) +
+      statCard('Вага', fmt1(snap.lastWeight) + ' кг', GOALS.weightEnd + ' кг', snap.weightOnTrack, snap.weightAhead, hasData, prevWeight !== null && snap.cur > 1 ? deltaHtml(snap.lastWeight, prevWeight, true, v => fmt1(v) + ' кг') : '', GOALS.weightClosedWeek, C_WEIGHT, fmt1(GOALS.weightStart) + ' кг') +
       statCard('Борг виплачено', '$' + Math.round(snap.debtCurrent).toLocaleString(), '$' + GOALS.debtEnd.toLocaleString(), snap.debtOnTrack, snap.debtAhead, hasData, thisWeekDebt && prevDebtAmt ? deltaHtml(thisWeekDebt, prevDebtAmt, false, v => '$' + Math.round(v).toLocaleString()) : '', GOALS.debtClosedWeek, C_DEBT) +
       statCard('Капітал (внески)', '$' + Math.round(snap.capitalCurrent).toLocaleString(), '$' + GOALS.capitalEnd.toLocaleString(), snap.capitalOnTrack, snap.capitalAhead, hasData, thisWeekCap && prevCapAmt ? deltaHtml(thisWeekCap, prevCapAmt, false, v => '$' + Math.round(v).toLocaleString()) : '', GOALS.capitalClosedWeek, C_CAPITAL);
 
@@ -2197,7 +2212,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
       if (i === 0){
         // Мітка "Старт" перекривалась підписом значення першого тижня, а сама
         // порожня точка на осі і так очевидно означає початок.
-        dots += '<circle cx="' + x(0) + '" cy="' + y(wt) + '" r="4" fill="' + cv('--surface-1','#1A1914') + '" stroke="' + C_WEIGHT + '" stroke-width="2" />';
+        dots += '<circle cx="' + x(0) + '" cy="' + y(wt) + '" r="4" fill="' + cv('--surface-1','#1A1914') + '" stroke="' + C_WEIGHT + '" stroke-width="2"><title>Старт ' + fmt1(wt) + ' кг</title></circle>';
       } else {
         dots += '<circle cx="' + x(i) + '" cy="' + y(wt) + '" r="4.5" fill="' + C_WEIGHT + '" stroke="' + ringColor + '" stroke-width="1.5" class="' + (i === lastWeightWeek ? 'chart-dot-live' : '') + '" />';
         lastPoint = { i: i, v: wt };
@@ -2234,7 +2249,8 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
         dots + xlabels +
       '</svg>' +
       // 6 і 10. Підсумок людською мовою + скільки лишилось прямо під графіком.
-      '<div style="font-size:var(--fs-sm); color:var(--text-secondary); margin-top:var(--sp-2); line-height:1.4;">' + chartSummary_('weight', snap) +
+      '<div class="weight-path" style="font-size:var(--fs-sm); color:var(--text-primary); margin-top:var(--sp-2); font-variant-numeric:tabular-nums;">' + weightPathText_(snap) + '</div>' +
+      '<div style="font-size:var(--fs-sm); color:var(--text-secondary); margin-top:var(--sp-1); line-height:1.4;">' + chartSummary_('weight', snap) +
         (snap.cur > 0 && !snap.weightClosed ? ' Залишилось ' + fmt1(remainingKg) + ' кг.' : '') + '</div>';
   }
 
