@@ -49,6 +49,7 @@ function mountTracker({
   reducedMotion = false,
   fakeTime = false,
   weburl = '',
+  defaultSync = false,
   fetchImpl = null,
   clientWidth = 600,
 } = {}) {
@@ -62,7 +63,12 @@ function mountTracker({
     runScripts: 'dangerously',
     pretendToBeVisual: true,
     beforeParse(window) {
+      // Трекер має вшиту адресу синхронізації (DEFAULT_WEBAPP_URL), яка діє,
+      // коли ключа tracker:weburl немає. Щоб тести не лізли в мережу, за
+      // замовчуванням кладемо порожній рядок = "синхронізацію вимкнено".
+      // defaultSync: true — лишити ключ відсутнім (перевірка вшитої адреси).
       if (weburl) window.localStorage.setItem('tracker:weburl', weburl);
+      else if (!defaultSync) window.localStorage.setItem('tracker:weburl', '');
       if (seed.goals) window.localStorage.setItem('tracker:goals', JSON.stringify(seed.goals));
       if (seed.tactics) window.localStorage.setItem('tracker:tactics', JSON.stringify(seed.tactics));
       // Сирі ключі (під префіксом tracker:) — щоб покласти cycle, archive:N чи навмисно зіпсований рядок.

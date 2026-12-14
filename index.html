@@ -561,6 +561,11 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
 .arch-week-body { padding: 0 var(--sp-3) var(--sp-3); font-size: var(--fs-sm); color: var(--text-secondary); line-height: var(--lh-body); }
 .cycle-banner { border-left: var(--bw-accent) solid var(--accent); border-radius: var(--r-lg); padding: var(--sp-4); margin-bottom: var(--sp-5);
   background: var(--surface-1); border-top: var(--bw) solid var(--border); border-right: var(--bw) solid var(--border); border-bottom: var(--bw) solid var(--border); }
+.sync-warning { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap;
+  border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4);
+  background: var(--warn-soft); border: var(--bw) solid var(--warn); }
+.sync-warning p { margin: 0; font-size: var(--fs-sm); color: var(--text-primary); flex: 1 1 200px; }
+.sync-warning .btn { border: var(--bw) solid var(--warn) !important; color: var(--warn-text); min-height: var(--tap); }
 .cycle-banner b { display: block; font-size: var(--fs-md); margin-bottom: var(--sp-1); }
 .cycle-banner p { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--text-secondary); }
 .cycle-banner .sheet-actions { justify-content: flex-start; }
@@ -699,6 +704,8 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     </div>
   </div>
 
+  <div id="sync-warning"></div>
+
   <div id="cycle-banner"></div>
 
   <div id="journey-wrap" style="margin-bottom: var(--sp-5);"></div>
@@ -733,7 +740,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
       </div>
   </div>
 
-  <div style="text-align:center; font-size:var(--fs-xs); color:var(--text-muted); opacity:0.5; margin-top:var(--sp-6);">версія 63</div>
+  <div style="text-align:center; font-size:var(--fs-xs); color:var(--text-muted); opacity:0.5; margin-top:var(--sp-6);">версія 64</div>
 </div>
 
 <div id="archive-overlay" class="sheet-overlay" role="dialog" aria-modal="true" aria-labelledby="archive-title" style="display:none;">
@@ -1192,7 +1199,22 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
     } catch(e) {}
   }
 
-  function getWebAppUrl(){ try { return (localStorage.getItem('tracker:weburl') || '').trim(); } catch(e){ return ''; } }
+  // Адреса синхронізації за замовчуванням (Google Apps Script "tracker sync"
+  // в особистому акаунті користувача). Вшита за його рішенням (грудень 2026):
+  // браузер на телефоні стер пам'ять сайту разом з адресою, і трекер відкрився
+  // порожнім, хоча дані були в таблиці. Компроміс, свідомо прийнятий
+  // користувачем: репозиторій публічний, тож хто знайде адресу, той може
+  // читати й змінювати дані трекера.
+  // Семантика ключа tracker:weburl: немає ключа (пам'ять чиста) → беремо цю
+  // адресу; порожній рядок → користувач сам вимкнув синхронізацію в
+  // налаштуваннях; інша адреса → її й використовуємо.
+  const DEFAULT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzSRAC9uunVuyGqtTBiPVfiTzKgeIw_tzhan8MAF-wLk-8XUtjq-UhQwLsJpOXOtOd0bw/exec';
+  function getWebAppUrl(){
+    try {
+      const raw = localStorage.getItem('tracker:weburl');
+      return raw === null ? DEFAULT_WEBAPP_URL : raw.trim();
+    } catch(e){ return DEFAULT_WEBAPP_URL; }
+  }
   function setWebAppUrl(url){ try { localStorage.setItem('tracker:weburl', url || ''); } catch(e){} }
   function updateSyncStatusUI(){
     const el = document.getElementById('sync-status');
@@ -1283,6 +1305,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
 
   async function load(){
     bumpLaunchCount();
+    requestPersistentStorage_();
     // Крок 1 — миттєво малюємо з локального кешу, БЕЗ мережі.
     // Користувач бачить трекер одразу, а не через 20 секунд.
     // Цикл — ПЕРШИМ: від його дати старту залежать тижні, відсотки й плани.
@@ -3100,6 +3123,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
       // Автоматичне закриття цілей перевіряється ПЕРЕД снапшотом, щоб той
       // самий прохід рендеру вже показав свіжозакриту ціль, а не з
       // запізненням на один цикл.
+      renderSyncWarning_();
       renderCycleHeader_();
       renderCycleBanner_();
       autoCloseCheck();
@@ -3119,6 +3143,31 @@ input[type=checkbox] { width: 18px; height: 18px; margin-right: var(--sp-0); cur
       const root = document.getElementById('tracker-root');
       if (root) root.innerHTML = '<div style="padding:var(--sp-5); font-family:sans-serif; color:#F0B94D;">Трекер не зміг відобразитись через помилку: ' + (err && err.message ? err.message : String(err)) + '. Спробуй оновити сторінку.</div>';
     }
+  }
+
+
+  // --- Захист від "зниклих даних" (грудень 2026) ---
+  // Браузер на телефоні стер пам'ять сайту разом з адресою синхронізації:
+  // трекер відкрився порожнім, і здавалось, що дані втрачено, хоча в
+  // Google Таблиці все лежало. Тепер (1) просимо браузер не чистити пам'ять
+  // сайту, (2) якщо синхронізацію вимкнули вручну, зверху висить плашка з
+  // кнопкою, що вмикає її назад (адреса вшита, див. DEFAULT_WEBAPP_URL).
+  function requestPersistentStorage_(){
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch(e) {}
+  }
+  function renderSyncWarning_(){
+    const box = document.getElementById('sync-warning');
+    if (!box) return;
+    if (getWebAppUrl()){ box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="sync-warning" role="status"><p>Синхронізацію вимкнено: дані є лише в цьому браузері й можуть зникнути.</p>' +
+      '<button type="button" class="btn btn-secondary" id="sync-warning-btn">Увімкнути</button></div>';
+    // Повертає вшиту адресу (прибирає "вимкнено вручну") і одразу підтягує
+    // дані з таблиці — без жодного вводу з боку користувача.
+    document.getElementById('sync-warning-btn').onclick = function(){
+      try { localStorage.removeItem('tracker:weburl'); } catch(e) {}
+      updateSyncStatusUI();
+      load();
+    };
   }
 
   // ═══ Цикли: дата старту, підсумок завершеного циклу, архів, новий цикл ═══
